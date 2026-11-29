@@ -7,3 +7,4 @@
 *.csproj
 *.sln
 *.blend1
+/LinuxGame/.godot/

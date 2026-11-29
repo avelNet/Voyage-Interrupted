@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace VoyageInterrupted
 {
@@ -7,6 +8,7 @@ namespace VoyageInterrupted
         private const float AlarmTime = 6f;
         private const float FloodDeadline = 52f;
         private const float UpperDeck = 3.6f;
+        private const float MouseSensitivity = 2.2f;
         private static readonly Vector3 Spawn = new(0, 0.1f, -9);
         private static readonly Vector3 Exit = new(-3, UpperDeck, 8.5f);
 
@@ -19,6 +21,8 @@ namespace VoyageInterrupted
         private CharacterController player;
         private Transform cameraRig;
         private float verticalSpeed;
+        private float yaw;
+        private float pitch;
 
         private void Awake()
         {
@@ -28,6 +32,10 @@ namespace VoyageInterrupted
 
         private void Update()
         {
+            if (Input.GetKeyDown(KeyCode.Escape))
+                ReleaseCursor();
+            if (Input.GetMouseButtonDown(0) && Application.isFocused)
+                CaptureCursor();
             if (Input.GetKeyDown(KeyCode.R))
                 ResetRun();
 
@@ -43,6 +51,13 @@ namespace VoyageInterrupted
                 water.gameObject.SetActive(true);
             }
 
+            if (Cursor.lockState == CursorLockMode.Locked)
+            {
+                yaw = Mathf.Repeat(yaw + Input.GetAxisRaw("Mouse X") * MouseSensitivity, 360f);
+                pitch = Mathf.Clamp(pitch - Input.GetAxisRaw("Mouse Y") * MouseSensitivity, -80, 80);
+                ApplyLook();
+            }
+
             Vector3 input = Vector3.zero;
             if (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow)) input.z += 1;
             if (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow)) input.z -= 1;
@@ -50,7 +65,8 @@ namespace VoyageInterrupted
             if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow)) input.x -= 1;
 
             verticalSpeed = player.isGrounded ? -2f : verticalSpeed - 20f * delta;
-            player.Move((input.normalized * 5.5f + Vector3.up * verticalSpeed) * delta);
+            Vector3 movement = player.transform.TransformDirection(input.normalized) * 5.5f;
+            player.Move((movement + Vector3.up * verticalSpeed) * delta);
             Vector3 position = player.transform.position;
 
             if (phase == Phase.Flooding)
@@ -67,7 +83,8 @@ namespace VoyageInterrupted
             if (position.y < -4f)
                 phase = Phase.Lost;
 
-            cameraRig.position = position + new Vector3(0, 13, -9);
+            if (phase == Phase.Escaped || phase == Phase.Lost)
+                ReleaseCursor();
         }
 
         private void ResetRun()
@@ -78,10 +95,32 @@ namespace VoyageInterrupted
             player.enabled = false;
             player.transform.position = Spawn;
             player.enabled = true;
-            cameraRig.position = Spawn + new Vector3(0, 13, -9);
+            yaw = 0;
+            pitch = 0;
+            ApplyLook();
             gate.SetActive(false);
             water.gameObject.SetActive(false);
         }
+
+        private void ApplyLook()
+        {
+            player.transform.rotation = Quaternion.Euler(0, yaw, 0);
+            cameraRig.localRotation = Quaternion.Euler(pitch, 0, 0);
+        }
+
+        private static void CaptureCursor()
+        {
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+        }
+
+        private static void ReleaseCursor()
+        {
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+
+        private void OnDisable() => ReleaseCursor();
 
         private void MakeShip()
         {
@@ -124,18 +163,21 @@ namespace VoyageInterrupted
             var coat = Box("Raincoat", new(0, 0.72f, 0), new(0.60f, 0.95f, 0.52f),
                 new Color(0.94f, 0.69f, 0.19f), false);
             coat.transform.SetParent(avatar.transform, false);
+            coat.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.ShadowsOnly;
             var hood = Box("Hood", new(0, 1.45f, 0), new(0.48f, 0.43f, 0.43f),
                 new Color(0.97f, 0.78f, 0.31f), false);
             hood.transform.SetParent(avatar.transform, false);
+            hood.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.ShadowsOnly;
 
-            var view = new GameObject("Follow camera");
-            view.transform.SetParent(transform);
+            var view = new GameObject("First-person camera");
+            view.transform.SetParent(avatar.transform, false);
+            view.transform.localPosition = new Vector3(0, 1.62f, 0);
             var camera = view.AddComponent<Camera>();
             camera.clearFlags = CameraClearFlags.SolidColor;
             camera.backgroundColor = new Color(0.07f, 0.12f, 0.18f);
-            camera.fieldOfView = 57;
+            camera.fieldOfView = 68;
+            camera.nearClipPlane = 0.04f;
             cameraRig = view.transform;
-            cameraRig.rotation = Quaternion.Euler(55, 0, 0);
             var sun = new GameObject("Deck lighting");
             sun.transform.SetParent(transform);
             sun.transform.rotation = Quaternion.Euler(55, -30, 0);
@@ -182,7 +224,8 @@ namespace VoyageInterrupted
             GUILayout.Label(objective);
             if (phase == Phase.Flooding)
                 GUILayout.Label($"Time left: {Mathf.CeilToInt(FloodDeadline - elapsed)} s");
-            GUILayout.Label("WASD / arrows · move     R · restart");
+            GUILayout.Label("WASD · move    Mouse · look    R · restart");
+            GUILayout.Label("Click to capture the mouse. Escape to release it.");
             GUILayout.EndArea();
         }
     }
